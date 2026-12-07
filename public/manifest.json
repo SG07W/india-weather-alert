@@ -1,0 +1,9 @@
+{
+  "name": "India Weather & Disaster Alert System",
+  "short_name": "India Alerts",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e293b",
+  "description": "Real-time and offline-capable disaster alert map for India."
+}
