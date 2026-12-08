@@ -5,7 +5,7 @@ const cron = require('node-cron');
 const { connectDB, Alert } = require('./db');
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(cors());
 app.use(express.json());
@@ -46,72 +46,6 @@ const monitoredCities = [
   { name: 'Itanagar, Arunachal Pradesh', lat: 27.0844, lng: 93.6053 },
   { name: 'Port Blair, Andaman & Nicobar', lat: 11.6234, lng: 92.7265 }
 ];
-
-// Fetch live weather for ALL Indian capitals in 1 single batch API call
-async function fetchLiveWeatherAlerts() {
-  console.log('Fetching live weather data for all Indian capitals...');
-
-  try {
-    const lats = monitoredCities.map((c) => c.lat).join(',');
-    const lngs = monitoredCities.map((c) => c.lng).join(',');
-
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=temperature_2m,wind_speed_10m,rain`;
-    const response = await fetch(url);
-    const dataList = await response.json();
-
-    const results = Array.isArray(dataList) ? dataList : [dataList];
-    const freshAlerts = [];
-
-    results.forEach((data, index) => {
-      if (!data.current) return;
-      const city = monitoredCities[index];
-      const temp = data.current.temperature_2m;
-      const wind = data.current.wind_speed_10m;
-      const rain = data.current.rain;
-
-      let type = 'Weather Monitor';
-      let severity = 'Yellow';
-      let title = `Live Status: ${temp}°C`;
-      let radiusKm = 40;
-
-      if (wind >= 60) {
-        type = 'Cyclone / High Wind';
-        severity = 'Red';
-        title = `Severe Wind Alert (${wind} km/h)`;
-        radiusKm = 90;
-      } else if (rain >= 10) {
-        type = 'Heavy Storm / Rain';
-        severity = 'Orange';
-        title = `Heavy Rain Alert (${rain} mm)`;
-        radiusKm = 60;
-      } else if (temp >= 40) {
-        type = 'Heatwave';
-        severity = 'Red';
-        title = `Extreme Heat Alert (${temp}°C)`;
-        radiusKm = 70;
-      }
-
-      freshAlerts.push({
-        source: 'Open-Meteo',
-        type,
-        severity,
-        title,
-        location: city.name,
-        lat: city.lat,
-        lng: city.lng,
-        radiusKm,
-        description: `Temp: ${temp}°C | Wind: ${wind} km/h | Rain: ${rain} mm (Live Open-Meteo)`
-      });
-    });
-
-    await Alert.deleteMany({ source: 'Open-Meteo' });
-    await Alert.insertMany(freshAlerts);
-
-    console.log(`MongoDB updated with ${freshAlerts.length} Indian cities.`);
-  } catch (err) {
-    console.error('Error fetching Open-Meteo batch data:', err.message);
-  }
-}
 
 // Fetch live weather from Open-Meteo and store in MongoDB
 async function fetchLiveWeatherAlerts() {
@@ -289,6 +223,7 @@ app.get('/api/alerts', async (req, res) => {
   }
 });
 
+require('./trip')(app);
 // Start MongoDB connection, fetch data, and start server
 connectDB().then(() => {
   fetchLiveWeatherAlerts();
@@ -299,7 +234,16 @@ connectDB().then(() => {
     fetchGDACSAlerts();
   });
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${PORT} is already in use. Set PORT to a free port and restart.`);
+    } else {
+      console.error('Server failed to start:', err.message);
+    }
+    process.exit(1);
   });
 });
