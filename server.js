@@ -5,6 +5,7 @@ const cors = require('cors');
 const path = require('path');
 const cron = require('node-cron');
 const { connectDB, Alert } = require('./db');
+const { getSachetAlerts, refreshSachet } = require('./sachet');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -59,6 +60,7 @@ async function fetchLiveWeatherAlerts() {
     for (const city of monitoredCities) {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lng}&current=temperature_2m,wind_speed_10m,rain`;
       const response = await fetch(url);
+      if (!response.ok) throw new Error(`Open-Meteo returned HTTP ${response.status}`);
       const data = await response.json();
 
       if (!data.current) continue;
@@ -134,6 +136,7 @@ async function fetchGDACSAlerts() {
 
     const url = `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC;FL;EQ;WF&fromdate=${fromDate}&todate=${toDate}&alertlevel=red;orange;green`;
     const response = await fetch(url);
+    if (!response.ok) throw new Error(`GDACS returned HTTP ${response.status}`);
     const data = await response.json();
 
     if (!data.features) return;
@@ -186,6 +189,16 @@ async function fetchGDACSAlerts() {
 app.post('/api/alerts/drill', async (req, res) => {
   try {
     const { type, severity, title, location, lat, lng, radiusKm, description } = req.body;
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+    const radius = Number(radiusKm);
+
+    if (!type || !severity || !title || !location || !description ||
+      !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+      !Number.isFinite(radius) || radius <= 0) {
+      return res.status(400).json({ error: 'Provide valid drill alert fields and coordinates.' });
+    }
 
     const drillAlert = await Alert.create({
       source: 'Admin-Drill',
@@ -193,9 +206,9 @@ app.post('/api/alerts/drill', async (req, res) => {
       severity,
       title,
       location,
-      lat: Number(lat),
-      lng: Number(lng),
-      radiusKm: Number(radiusKm),
+      lat: latitude,
+      lng: longitude,
+      radiusKm: radius,
       description: `[SIMULATION] ${description}`
     });
 
@@ -218,23 +231,27 @@ app.delete('/api/alerts/drill', async (req, res) => {
 // Endpoint: Read alerts from MongoDB
 app.get('/api/alerts', async (req, res) => {
   try {
-    const alerts = await Alert.find().sort({ updatedAt: -1 });
-    res.json(alerts);
+    const stored = await Alert.find().sort({ updatedAt: -1 }).lean();
+    // SACHET alerts come from the cache, so this never waits on the NDMA site
+    res.json([...getSachetAlerts(), ...stored]);
   } catch (err) {
     res.status(500).json({ error: 'Failed to load alerts from database' });
   }
 });
 
 require('./trip')(app);
-// Start MongoDB connection, fetch data, and start server
+
+// Start MongoDB connection, fetch data, and start server once
 connectDB().then(() => {
   fetchLiveWeatherAlerts();
   fetchGDACSAlerts();
+  refreshSachet();
 
   cron.schedule('*/15 * * * *', () => {
     fetchLiveWeatherAlerts();
     fetchGDACSAlerts();
   });
+  cron.schedule('*/10 * * * *', () => refreshSachet());
 
   const server = app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`);

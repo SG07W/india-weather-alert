@@ -1,4 +1,5 @@
 const { Alert } = require('./db');
+const { getSachetAlerts } = require('./sachet');  
 
 // ===== MODEL SETTINGS =====
 // 'ollama' = your local Gemma, 'gemini' = Gemini API
@@ -98,7 +99,8 @@ module.exports = function registerTripRoutes(app) {
       }));
 
       // 3. Disaster alerts already stored in MongoDB, within 250 km
-      const alerts = (await Alert.find().lean()).filter(
+            const stored = await Alert.find().lean();
+      const alerts = [...getSachetAlerts(), ...stored].filter(
         (a) => distanceKm(place.latitude, place.longitude, a.lat, a.lng) <= 250
       );
 

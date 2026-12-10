@@ -1,6 +1,6 @@
 # Dependencies
 
-Install the project's dependencies with:
+Install the project's dependencies:
 
 ```sh
 npm install

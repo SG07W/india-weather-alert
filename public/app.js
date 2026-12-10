@@ -338,3 +338,11 @@ function renderTrip(d) {
     <div class="p-3 rounded" style="background:#0f172a;border:1px solid #334155;white-space:pre-wrap">${esc(d.advice || d.aiError)}</div>
   `;
 }
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err) => {
+      console.warn('Service worker registration failed:', err);
+    });
+  });
+}
